@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fractal Odyssey</title><style>body{margin:0;background:#03050a;color:#eee;font:12px system-ui;overflow:hidden}canvas{width:100vw;height:100dvh;display:block}#ui{position:fixed;bottom:24px;left:24px;letter-spacing:3px;text-shadow:0 2px 8px black}button{background:#10151caa;color:white;border:1px solid #ffffff44;padding:10px;margin-top:12px;border-radius:20px}#err{position:fixed;top:20px;left:20px;white-space:pre-wrap}</style></head><body><canvas></canvas><div id="ui">F R A C T A L &nbsp; O D Y S S E Y<br><span id="chapter"></span><br><button id="pause">Pause</button> <button id="next">Next world</button> <button id="full">Fullscreen</button></div><div id="err"></div><script>
+const c=document.querySelector('canvas'),g=c.getContext('webgl2',{antialias:false});const err=document.querySelector('#err');
+if(!g){err.textContent='WebGL 2 is required';throw Error('WebGL2 unavailable')}
+const vs=`#version 300 es
+void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.-1.,0,1);}`;
+const fs=`#version 300 es
+precision highp float;
+out vec4 frag;uniform vec2 res;uniform float time;
+mat2 rot(float a){return mat2(cos(a),-sin(a),sin(a),cos(a));}
+float field(vec3 p){
+float phase=mod(time/24.,3.);float k=smoothstep(.65,1.,fract(phase));float a=phase<1.?0.:phase<2.?1.:2.;float b=mod(a+1.,3.);
+float scale=mix(a==0.?2.0:a==1.?2.45:1.8,b==0.?2.0:b==1.?2.45:1.8,k);
+float angle=mix(a==0.?.28:a==1.?.65:-.42,b==0.?.28:b==1.?.65:-.42,k);
+p.z=mod(p.z+3.,6.)-3.;float d=1e3;float s=1.;
+for(int i=0;i<6;i++){p=abs(p);p.xy*=rot(angle+.08*sin(time*.12));if(p.x<p.y)p.xy=p.yx;if(p.x<p.z)p.xz=p.zx;if(p.y<p.z)p.yz=p.zy;
+p=p*scale-vec3(1.7,1.15,.75)*(scale-1.);s*=scale;
+vec3 q=abs(p)-vec3(.46,.33,.38);float box=length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.);d=min(d,box/s);}
+return max(d,1.05-length(p.xy)/s)*.75; }
+float scene(vec3 p){float f=field(p);float tunnel=1.12-length(p.xy);return max(f,tunnel);}
+vec3 normal(vec3 p){vec2 e=vec2(.002,0);return normalize(vec3(scene(p+e.xyy)-scene(p-e.xyy),scene(p+e.yxy)-scene(p-e.yxy),scene(p+e.yyx)-scene(p-e.yyx)));}
+float shadow(vec3 p,vec3 l,float maxd){float t=.025,s=1.;for(int i=0;i<24;i++){float h=scene(p+l*t);s=min(s,12.*h/t);t+=clamp(h,.025,.5);if(h<.001||t>maxd)break;}return clamp(s,0.,1.);}
+void main(){vec2 uv=(2.*gl_FragCoord.xy-res)/res.y;float z=time*.48;vec3 ro=vec3(.14*sin(time*.22),.12*cos(time*.17),z);vec3 rd=normalize(vec3(uv,1.45));rd.xy*=rot(.12*sin(time*.14));vec3 lp=ro+vec3(.55*sin(time*.7),.55*cos(time*.6),2.4);vec3 tint=.55+.45*cos(vec3(0.,2.,4.)+time*.065);vec3 fog=vec3(.035,.045,.075);float t=0.;float glow=0.;bool hit=false;for(int i=0;i<100;i++){vec3 p=ro+rd*t;float h=scene(p);glow+=.012*exp(-8.*length(p-lp))*min(h,.4);if(h<.0015*(1.+t*.1)){hit=true;break;}t+=clamp(h,.002,.6);if(t>22.)break;}
+vec3 col=fog;if(hit){vec3 p=ro+rd*t,n=normal(p),lv=lp-p;float dist=length(lv);vec3 l=lv/dist;float sh=shadow(p+n*.008,l,dist);float ao=1.;for(int i=1;i<=4;i++){float h=float(i)*.045;ao-=max(0.,h-scene(p+n*h))*.9;}float diff=max(dot(n,l),0.);float spec=pow(max(dot(n,normalize(l-rd)),0.),32.);vec3 mat=mix(vec3(.12,.16,.21),vec3(.75,.48,.23),.5+.5*sin(p.z*2.+p.x*4.));col=mat*(.13*max(ao,.15)+tint*diff*sh*7./(1.+dist*dist))+tint*spec*sh*2./(1.+dist*dist);col+=.12*vec3(.2,.45,.9)*max(dot(n,normalize(vec3(-.4,.6,-1.))),0.);col=mix(fog,col,exp(-t*.065));}
+col+=tint*glow*3.;col*=1.-.22*dot(uv,uv);col=max(col,0.);col=pow(1.-exp(-col*1.8),vec3(.4545));frag=vec4(col,1.);}
+`;
+function shader(type,src){let s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));return s}
+let p=g.createProgram();try{g.attachShader(p,shader(g.VERTEX_SHADER,vs));g.attachShader(p,shader(g.FRAGMENT_SHADER,fs));g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p));}catch(e){err.textContent=e.message;throw e}g.useProgram(p);g.bindVertexArray(g.createVertexArray());let r=g.getUniformLocation(p,'res'),u=g.getUniformLocation(p,'time'),t=0,last=0,paused=false,quality=.65,avg=25,frames=0;
+function draw(now){let dt=last?Math.min(now-last,100):16;last=now;if(!paused)t+=dt/1000;avg=avg*.95+dt*.05;if(++frames%60===0){if(avg>35)quality=Math.max(.35,quality*.85);else if(avg<19)quality=Math.min(1,quality*1.08);}let w=Math.round(innerWidth*quality),h=Math.round(innerHeight*quality);if(c.width!==w||c.height!==h){c.width=w;c.height=h;g.viewport(0,0,w,h)}g.uniform2f(r,w,h);g.uniform1f(u,t);g.drawArrays(g.TRIANGLES,0,3);document.querySelector('#chapter').textContent=['I · Cathedral','II · Labyrinth','III · Crystal'][Math.floor(t/24)%3];requestAnimationFrame(draw)}requestAnimationFrame(draw);
+document.querySelector('#pause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Play':'Pause'};document.querySelector('#next').onclick=()=>{t=(Math.floor(t/24)+1)*24};document.querySelector('#full').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.().catch(()=>{})};
+</script></body></html>
